@@ -8,51 +8,61 @@ import requests
 def generate_epub():
   book = epub.EpubBook()
 
-  # Thiết lập thông tin sách (Bạn có thể đổi tên tùy ý)
   book.set_identifier('da-de-truyen')
   book.set_title('Dạ Đế')
   book.set_language('vi')
-  book.add_author('Chiết Chiết Nhĩ Căn')
+  book.add_author('Gia Tộc Vượng Tài')
 
-  # Link mục lục truyện Dạ Đế
   main_url = 'https://giatocvuongtai.com/stories/d-a-de/'
-
   print(f'Đang tải mục lục từ: {main_url}')
+
   headers = {
       'User-Agent': (
           'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,'
-          ' like Gecko) Chrome/120.0.0.0 Safari/537.36'
+          ' like Gecko) Chrome/122.0.0.0 Safari/537.36'
       )
   }
 
   response = requests.get(main_url, headers=headers)
   if response.status_code != 200:
-    print('Không thể truy cập trang mục lục!')
+    print(f'Lỗi kết nối tới trang mục lục, mã lỗi: {response.status_code}')
     return
 
   soup = BeautifulSoup(response.text, 'html.parser')
 
-  # Lọc ra tất cả các đường dẫn chương truyện từ mục lục
+  # Quét toàn bộ thẻ a trên trang mục lục
   links = []
   for a in soup.find_all('a', href=True):
     href = a['href']
-    if '/chuong-' in href or 'chapter-' in href:
+    # Lọc lấy các đường dẫn có chứa từ khóa chương hoặc thuộc trang chủ truyện
+    if 'giatocvuongtai.com' in href and (
+        'chuong-' in href or 'chap' in href or 'tap-' in href
+    ):
       if href not in links:
         links.append(href)
 
-  # Đảo ngược lại nếu danh sách bị ngược thứ tự từ mới đến cũ
-  links.reverse()
+  # Nếu không quét được bằng điều kiện trên, thử lấy tất cả các link nằm trong vùng mục lục
+  if not links:
+    for a in soup.find_all('a', href=True):
+      href = a['href']
+      if 'd-a-de' in href and href != main_url and href not in links:
+        links.append(href)
+
   print(f'Tìm thấy tổng cộng {len(links)} chương.')
 
+  if not links:
+    print('Không tìm thấy link chương nào! Cấu trúc web có thể đã thay đổi.')
+    return
+
   chapters = []
-  # Duyệt qua từng chương (Ví dụ ở đây lấy toàn bộ danh sách links tìm được)
   for index, link in enumerate(links):
     print(f'Đang cào chương {index+1}: {link}')
     try:
       chap_res = requests.get(link, headers=headers)
+      if chap_res.status_code != 200:
+        continue
       chap_soup = BeautifulSoup(chap_res.text, 'html.parser')
 
-      # Lấy tiêu đề chương
       title_tag = chap_soup.find('h1')
       title = (
           title_tag.get_text().strip()
@@ -60,11 +70,12 @@ def generate_epub():
           else f'Chương {index+1}'
       )
 
-      # Lấy nội dung chương (thường nằm trong thẻ có class chứa nội dung)
+      # Thử nhiều class chứa nội dung khác nhau của web truyện
       content_div = (
           chap_soup.find('div', class_='entry-content')
           or chap_soup.find('div', class_='read-content')
-          or chap_soup.find('div', class_='chapter-c')
+          or chap_soup.find('div', class_='chapter-content')
+          or chap_soup.find('div', class_='text-left')
       )
       content_html = (
           str(content_div) if content_div else '<p>Không có nội dung</p>'
@@ -76,12 +87,12 @@ def generate_epub():
       c.content = f'<h1>{title}</h1>' + content_html
       book.add_item(c)
       chapters.append(c)
-      time.sleep(0.3)  # Nghỉ nhẹ tránh bị chặn
+      time.sleep(0.3)
     except Exception as e:
       print(f'Lỗi ở chương {link}: {e}')
 
   if not chapters:
-    print('Không cào được chương nào!')
+    print('Không cào được nội dung chương nào!')
     return
 
   book.toc = chapters
